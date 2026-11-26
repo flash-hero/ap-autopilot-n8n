@@ -12,7 +12,7 @@
     <text x="64" y="264" fill="#c9d2f0" font-size="24">fraud and prompt-injection defence</text>
     <rect x="64" y="288" width="96" height="5" rx="2.5" fill="url(#acc)"/>
   </g>
-  <g transform="translate(700,64)" font-family="Inter,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">
+  <g transform="translate(652,52) scale(0.9)" font-family="Inter,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="600">
     <path d="M118 52 H168 M118 136 H168 M118 220 H168" stroke="#4b5a9e" stroke-width="2" fill="none"/>
     <path d="M300 52 H330 V136 M300 136 H330 M300 220 H330 V136 M330 136 H360" stroke="#4b5a9e" stroke-width="2" fill="none"/>
     <path d="M492 136 H520" stroke="#4b5a9e" stroke-width="2" fill="none"/>
