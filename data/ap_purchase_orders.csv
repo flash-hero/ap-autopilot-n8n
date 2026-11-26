@@ -1,0 +1,4 @@
+po_number,vendor_code,amount,currency,status,requested_by
+PO-24017,V-1002,4750,EUR,open,ops.manager@company.example
+PO-24018,V-1003,14800,EUR,open,it.lead@company.example
+PO-24019,V-1001,840,EUR,open,office.manager@company.example

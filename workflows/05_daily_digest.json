@@ -1,0 +1,221 @@
+{
+  "name": "AP · 05 Daily Digest",
+  "description": "Daily KPI digest for AP Autopilot: processed, touchless rate, value blocked, injections caught and the open work queue.",
+  "nodes": [
+    {
+      "id": "2842f84a-0948-5eb4-890e-fded00364d35",
+      "name": "Every Weekday 17:47",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "47 17 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2160cff5-00c2-5960-956d-599ec4164336",
+      "name": "Send Digest Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "1af39797-e843-58c9-9da1-d933f45a8a11",
+      "name": "Load Invoice Ledger",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_invoices"
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "ea2cca10-caba-561e-ad31-da2ac479fff7",
+      "name": "Load Finance Email",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "condition": "eq",
+              "keyValue": "finance_email"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "a474976d-6e6a-572f-8590-84e6fcf91421",
+      "name": "Build KPI Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const MINUTES_PER_INVOICE = 15;\nconst rows = $('Load Invoice Ledger').all().map(i => i.json).filter(r => r && r.ref);\nconst to = String(($input.first().json || {}).value || '').trim();\nif (!to) throw new Error('finance_email missing in ap_settings');\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst money = (n, c) => (c || 'EUR') + ' ' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\nconst since = $now.minus({ hours: 24 });\nconst recent = rows.filter(r => DateTime.fromISO(String(r.createdAt)) >= since);\nconst count = (arr, f) => arr.filter(f).length;\nconst sum = (arr) => arr.reduce((a, r) => a + (Number(r.total) || 0), 0);\nconst n = recent.length;\nconst auto = count(recent, r => r.decision === 'AUTO_APPROVED');\nconst approval = count(recent, r => r.decision === 'NEEDS_APPROVAL');\nconst blocked = recent.filter(r => r.decision === 'BLOCKED');\nconst review = count(recent, r => r.decision === 'EXCEPTION');\nconst injections = count(recent, r => r.injection_detected === true);\nconst ocr = count(recent, r => r.extraction_method === 'ocr');\nconst touchless = n ? Math.round(auto / n * 100) : 0;\nconst hoursSaved = Math.round(n * MINUTES_PER_INVOICE / 6) / 10;\nconst queue = rows.filter(r => ['PENDING_APPROVAL', 'ESCALATED', 'NEEDS_REVIEW', 'BLOCKED'].includes(r.status)).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));\nconst postedAll = rows.filter(r => r.status === 'POSTED');\nconst tile = (label, value, color) => '<td style=\"padding:12px;border:1px solid #eaecf0;width:25%\"><div style=\"font-size:12px;color:#667085\">' + esc(label) + '</div><div style=\"font-size:22px;font-weight:bold;color:' + color + '\">' + esc(value) + '</div></td>';\nlet html = '<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#101828;max-width:720px\">';\nhtml += '<h2 style=\"font-size:18px;margin:0 0 4px\">AP Autopilot - daily digest</h2><div style=\"color:#667085;margin-bottom:14px\">Last 24 hours, up to ' + esc($now.toFormat('dd LLL yyyy HH:mm')) + '</div>';\nhtml += '<table cellspacing=\"0\" style=\"border-collapse:collapse;width:100%;margin-bottom:6px\"><tr>' + tile('Invoices processed', n, '#101828') + tile('Touchless (auto-posted)', touchless + '%', '#067647') + tile('Fraud / errors blocked', blocked.length, '#b42318') + tile('Value blocked', money(sum(blocked)), '#b42318') + '</tr><tr>' + tile('Waiting for approval', approval, '#1849a9') + tile('Manual review', review, '#b54708') + tile('Prompt injections caught', injections, '#b42318') + tile('Manual work avoided', hoursSaved + ' h', '#067647') + '</tr></table>';\nhtml += '<div style=\"font-size:12px;color:#667085;margin-bottom:16px\">' + ocr + ' scanned document(s) read with OCR. Time saved assumes ' + MINUTES_PER_INVOICE + ' minutes of manual keying and checking per invoice. All time: ' + postedAll.length + ' bills posted, ' + money(sum(postedAll)) + '.</div>';\nif (blocked.length) {\n  html += '<h3 style=\"font-size:15px;margin:16px 0 6px;color:#b42318\">Blocked in the last 24 hours</h3><table cellpadding=\"6\" style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr style=\"background:#fef3f2\"><td>Ref</td><td>Vendor</td><td>Invoice</td><td align=\"right\">Total</td><td>Why</td></tr>';\n  for (const r of blocked) html += '<tr><td style=\"border-bottom:1px solid #eaecf0\">' + esc(r.ref) + '</td><td style=\"border-bottom:1px solid #eaecf0\">' + esc(r.vendor_name) + '</td><td style=\"border-bottom:1px solid #eaecf0\">' + esc(r.invoice_number) + '</td><td align=\"right\" style=\"border-bottom:1px solid #eaecf0\">' + esc(money(r.total, r.currency)) + '</td><td style=\"border-bottom:1px solid #eaecf0\">' + esc(r.risk_flags) + '</td></tr>';\n  html += '</table>';\n}\nhtml += '<h3 style=\"font-size:15px;margin:18px 0 6px\">Open work queue (' + queue.length + ')</h3>';\nif (queue.length) {\n  html += '<table cellpadding=\"6\" style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr style=\"background:#f9fafb\"><td>Status</td><td>Ref</td><td>Vendor</td><td align=\"right\">Total</td><td align=\"right\">Age</td></tr>';\n  for (const r of queue.slice(0, 30)) {\n    const age = Math.max(0, Math.round($now.diff(DateTime.fromISO(String(r.createdAt)), 'hours').hours));\n    html += '<tr><td style=\"border-bottom:1px solid #eaecf0\"><b>' + esc(r.status) + '</b></td><td style=\"border-bottom:1px solid #eaecf0\">' + esc(r.ref) + '</td><td style=\"border-bottom:1px solid #eaecf0\">' + esc(r.vendor_name) + '</td><td align=\"right\" style=\"border-bottom:1px solid #eaecf0\">' + esc(money(r.total, r.currency)) + '</td><td align=\"right\" style=\"border-bottom:1px solid #eaecf0\">' + age + ' h</td></tr>';\n  }\n  html += '</table>';\n} else {\n  html += '<p style=\"color:#067647\">Nothing waiting. Inbox zero.</p>';\n}\nhtml += '<p style=\"font-size:12px;color:#667085;margin-top:18px\">Generated by AP Autopilot from the ap_invoices ledger.</p></div>';\nconst subject = '[AP digest] ' + $now.toFormat('dd LLL yyyy') + ' - ' + n + ' invoices, ' + blocked.length + ' blocked (' + money(sum(blocked)) + '), ' + queue.length + ' open';\nreturn [{ json: { to, subject, html, kpis: { processed: n, auto_posted: auto, needs_approval: approval, blocked: blocked.length, blocked_value: sum(blocked), manual_review: review, injections_caught: injections, ocr_documents: ocr, touchless_pct: touchless, hours_saved: hoursSaved, open_queue: queue.length } } }];"
+      }
+    },
+    {
+      "id": "4af33d7b-713e-5119-b30f-ea0bc8041546",
+      "name": "Email Digest To AP Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "AP Autopilot"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "625dc1ea-1739-5f97-a5f8-15e0efe3cb4d",
+      "name": "Sticky Note Digest",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -60
+      ],
+      "parameters": {
+        "content": "## AP · 05 Daily Digest\nEvery weekday at 17:47 (or on demand) the AP team gets one email with:\n- invoices processed, touchless rate, value blocked\n- prompt-injection attempts caught\n- the open work queue (pending approvals, escalations, reviews) with age\n\nReads only from **ap_invoices**; it never changes data.",
+        "color": 5,
+        "width": 560,
+        "height": 220
+      }
+    }
+  ],
+  "connections": {
+    "Every Weekday 17:47": {
+      "main": [
+        [
+          {
+            "node": "Load Invoice Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Digest Now": {
+      "main": [
+        [
+          {
+            "node": "Load Invoice Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Invoice Ledger": {
+      "main": [
+        [
+          {
+            "node": "Load Finance Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Finance Email": {
+      "main": [
+        [
+          {
+            "node": "Build KPI Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build KPI Digest": {
+      "main": [
+        [
+          {
+            "node": "Email Digest To AP Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Casablanca",
+    "saveDataErrorExecution": "all",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

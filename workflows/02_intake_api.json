@@ -1,0 +1,274 @@
+{
+  "name": "AP · 02 Intake – API",
+  "description": "API intake for AP Autopilot: authenticated webhook that accepts a base64 PDF and returns the AP decision synchronously.",
+  "nodes": [
+    {
+      "id": "b314583a-81d4-50dd-99e9-ba32fe4c8166",
+      "name": "Receive Invoice (API)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ap/invoices",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "13431d47-32c1-5927-a1a4-5d59b4b49286",
+      "name": "Load API Key",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "condition": "eq",
+              "keyValue": "api_key"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "7b771a6b-06dc-5822-8d21-48df79d2a5cb",
+      "name": "Authenticate And Decode PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const req = $('Receive Invoice (API)').first().json || {};\nconst headers = req.headers || {};\nconst body = (req.body && typeof req.body === 'object') ? req.body : {};\nconst expected = String(($input.first().json || {}).value || '');\nconst provided = String(headers['x-api-key'] || '');\nconst safeEqual = (a, b) => {\n  if (!a || !b || a.length !== b.length) return false;\n  let diff = 0;\n  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);\n  return diff === 0;\n};\nconst fail = (code, error) => [{ json: { ok: false, http_status: code, error } }];\nif (!expected) return fail(500, 'API key is not configured in ap_settings.');\nif (!safeEqual(provided, expected)) return fail(401, 'Missing or invalid x-api-key header.');\nconst b64 = String(body.file_base64 || '').replace(/^data:[^;,]+;base64,/, '').replace(/\\s+/g, '');\nif (!b64) return fail(400, 'file_base64 is required (the PDF encoded as base64).');\nif (b64.length > 14 * 1024 * 1024) return fail(413, 'The file is larger than 10 MB.');\nif (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return fail(400, 'file_base64 is not valid base64.');\nconst buf = Buffer.from(b64, 'base64');\nconst fileName = (String(body.file_name || 'invoice.pdf').replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 120)) || 'invoice.pdf';\nconst email = String(body.sender_email || '').trim().toLowerCase();\nif (email && !/^[^@\\s]{1,64}@[^@\\s]{1,190}$/.test(email)) return fail(400, 'sender_email is not a valid email address.');\nconst data = await this.helpers.prepareBinaryData(buf, fileName, 'application/pdf');\nreturn [{\n  json: {\n    ok: true,\n    source: 'api',\n    message_id: String(body.external_ref || '').slice(0, 120),\n    sender_email: email,\n    sender_name: String(body.sender_name || '').slice(0, 120),\n    sender_auth: 'unknown',\n    subject: '',\n    file_name: fileName,\n    received_at: $now.toISO()\n  },\n  binary: { data }\n}];"
+      }
+    },
+    {
+      "id": "461fc213-6e15-57ca-aad8-ef47335a011f",
+      "name": "Request Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "30246dc9-6122-5457-8610-13d9e74f7f99",
+      "name": "Process Invoice",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "AP · 03 Process Invoice"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "02fc205e-4d3f-56d3-b4f2-0a9845f3e8ce",
+      "name": "Respond With Decision",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ref: $json.ref, decision: $json.decision, status: $json.status, risk_score: $json.risk_score ?? null, flags: $json.flags ?? [], vendor: $json.vendor ?? null, invoice_number: $json.invoice_number ?? null, total: $json.total ?? null, currency: $json.currency ?? null, message: $json.message ?? null }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "6d3bc66c-31bb-54fd-8c6e-39c199fb2152",
+      "name": "Respond With Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        460
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": "={{ $json.http_status }}"
+        }
+      }
+    },
+    {
+      "id": "6b9d6312-36bb-5855-80c3-d01435d9f66e",
+      "name": "Respond Processing Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{ \"error\": \"Processing failed. Nothing was paid; the AP team has been alerted.\" }",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "de717079-8f95-56af-8e62-d640b3066e61",
+      "name": "Sticky Note Intake API",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ],
+      "parameters": {
+        "content": "## AP · 02 Intake – API\nFor vendor portals, scanners or other systems.\n\n`POST /webhook/ap/invoices` with header `x-api-key` and JSON body:\n```\n{ \"file_base64\": \"<PDF as base64>\",\n  \"file_name\": \"INV-123.pdf\",\n  \"sender_email\": \"billing@vendor.com\",\n  \"external_ref\": \"portal-8812\" }\n```\nReturns the decision synchronously: `ref`, `decision`, `status`, `risk_score`, `flags`.\nThe API key lives in **ap_settings** (key `api_key`) and is compared in constant time.",
+        "color": 5,
+        "width": 620,
+        "height": 380
+      }
+    }
+  ],
+  "connections": {
+    "Receive Invoice (API)": {
+      "main": [
+        [
+          {
+            "node": "Load API Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load API Key": {
+      "main": [
+        [
+          {
+            "node": "Authenticate And Decode PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authenticate And Decode PDF": {
+      "main": [
+        [
+          {
+            "node": "Request Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Valid?": {
+      "main": [
+        [
+          {
+            "node": "Process Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond With Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Invoice": {
+      "main": [
+        [
+          {
+            "node": "Respond With Decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Processing Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Casablanca",
+    "saveDataErrorExecution": "all",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

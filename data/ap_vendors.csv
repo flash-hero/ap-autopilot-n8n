@@ -1,0 +1,4 @@
+vendor_code,name,tax_id,email_domain,sender_emails,iban,phone,default_gl_code,currency,active
+V-1001,Atlas Office Supplies SAS,FR40123456824,atlas-office.example,billing@atlas-office.example,FR133000600001123456789018,+33 1 84 88 20 10,6100 - Office supplies,EUR,true
+V-1002,Northwind Logistics GmbH,DE811907980,northwind-logistics.example,invoices@northwind-logistics.example,DE89370400440532013000,+49 30 5683 2200,6400 - Freight & logistics,EUR,true
+V-1003,Brightline Cloud Services B.V.,NL853746333B01,brightline.example,ar@brightline.example,NL91ABNA0417164300,+31 20 794 5500,6200 - Software & cloud,EUR,true

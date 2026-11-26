@@ -1,0 +1,101 @@
+{
+  "name": "AP · 98 Reset Demo Data",
+  "description": "Demo utility: clears ap_invoices and ap_audit_log so the AP Autopilot demo can be replayed. Not for client instances.",
+  "nodes": [
+    {
+      "id": "9316b73a-3920-561f-97b8-5b3f68ba9120",
+      "name": "Reset Demo Data",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "2ebbda4a-5681-51df-a2c1-2850bbde4bed",
+      "name": "Clear Invoice Ledger",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "clear",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_invoices"
+        }
+      }
+    },
+    {
+      "id": "eec8223b-22dc-5348-8f63-1b76ebe590a3",
+      "name": "Clear Audit Log",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        400
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "clear",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_audit_log"
+        }
+      }
+    },
+    {
+      "id": "6742add1-c49c-51be-96a1-c2780a7847b5",
+      "name": "Sticky Note Reset",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -20
+      ],
+      "parameters": {
+        "content": "## AP · 98 Reset Demo Data\nManual only. Empties **ap_invoices** and **ap_audit_log** so the demo can be replayed from scratch.\nVendor master, purchase orders and settings are NOT touched.\n\nNever run this on a client instance.",
+        "color": 3,
+        "width": 460,
+        "height": 180
+      }
+    }
+  ],
+  "connections": {
+    "Reset Demo Data": {
+      "main": [
+        [
+          {
+            "node": "Clear Invoice Ledger",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Clear Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Casablanca",
+    "saveDataErrorExecution": "all",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

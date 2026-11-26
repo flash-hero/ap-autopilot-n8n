@@ -1,0 +1,238 @@
+{
+  "name": "AP · 01 Intake – Gmail",
+  "description": "Gmail intake for AP Autopilot: polls the AP inbox for unread emails with PDFs, runs each through the processor, then marks the email handled.",
+  "nodes": [
+    {
+      "id": "e46aef28-3385-51a2-954a-1faf2cc50c91",
+      "name": "New Email With PDF",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "authentication": "oAuth2",
+        "event": "messageReceived",
+        "simple": false,
+        "maxResults": 5,
+        "filters": {
+          "q": "in:inbox has:attachment filename:pdf",
+          "readStatus": "unread",
+          "includeSpamTrash": false
+        },
+        "options": {
+          "downloadAttachments": true,
+          "dataPropertyAttachmentsPrefixName": "attachment_"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "0320b294-6327-5a9b-a4b1-20e22011f760",
+      "name": "Split PDF Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const out = [];\nconst items = $input.all();\nfor (let idx = 0; idx < items.length; idx++) {\n  const item = items[idx];\n  const j = item.json || {};\n  const from = (j.from && j.from.value && j.from.value[0]) || {};\n  const sender = String(from.address || '').trim().toLowerCase();\n  const h = j.headers || {};\n  const authRaw = String(h['authentication-results'] || h['Authentication-Results'] || '').toLowerCase();\n  const auth = /dmarc=fail|spf=fail|dkim=fail/.test(authRaw) ? 'fail' : (/dmarc=pass/.test(authRaw) ? 'pass' : 'unknown');\n  const bin = item.binary || {};\n  const pdfKeys = Object.keys(bin).filter(k => /pdf/i.test(bin[k].mimeType || '') || /\\.pdf$/i.test(bin[k].fileName || ''));\n  const base = { source: 'email', message_id: String(j.id || ''), thread_id: String(j.threadId || ''), sender_email: sender, sender_name: String(from.name || '').slice(0, 120), sender_auth: auth, subject: String(j.subject || '').slice(0, 200), received_at: j.date ? String(j.date) : $now.toISO() };\n  if (!pdfKeys.length) { out.push({ json: { ...base, has_pdf: false }, pairedItem: { item: idx } }); continue; }\n  for (const k of pdfKeys.slice(0, 10)) out.push({ json: { ...base, has_pdf: true, file_name: String(bin[k].fileName || 'invoice.pdf').slice(0, 150) }, binary: { data: bin[k] }, pairedItem: { item: idx } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "b6026343-dcaa-5228-af51-ee63b7f51824",
+      "name": "Has PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.has_pdf }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "9a0f211b-0ba8-5242-a96e-db0d265f4207",
+      "name": "Process Each Invoice",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        680,
+        200
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "AP · 03 Process Invoice"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "e6357fae-1f30-53e1-8798-5e6f27bc446c",
+      "name": "Mark Email As Handled",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        200
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "markAsRead",
+        "messageId": "={{ $('Split PDF Attachments').item.json.message_id }}"
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "13858060-45c1-5686-a6c4-9a9171659384",
+      "name": "Mark Non-PDF Email As Read",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        420
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "markAsRead",
+        "messageId": "={{ $json.message_id }}"
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "1e3183ea-74a9-5cc8-8e18-861bb1eb6021",
+      "name": "Sticky Note Intake Gmail",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -120
+      ],
+      "parameters": {
+        "content": "## AP · 01 Intake – Gmail\nWatches the AP inbox every minute for **unread** emails with PDF attachments.\n\n- Each PDF becomes its own item and is sent to **AP · 03 Process Invoice** one at a time.\n- SPF/DKIM/DMARC results from the email headers are passed on, so spoofed senders are flagged.\n- The email is marked as read only **after** processing succeeds, so a failure never silently loses an invoice.",
+        "color": 5,
+        "width": 600,
+        "height": 260
+      }
+    }
+  ],
+  "connections": {
+    "New Email With PDF": {
+      "main": [
+        [
+          {
+            "node": "Split PDF Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split PDF Attachments": {
+      "main": [
+        [
+          {
+            "node": "Has PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has PDF?": {
+      "main": [
+        [
+          {
+            "node": "Process Each Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Non-PDF Email As Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Each Invoice": {
+      "main": [
+        [
+          {
+            "node": "Mark Email As Handled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Casablanca",
+    "saveDataErrorExecution": "all",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

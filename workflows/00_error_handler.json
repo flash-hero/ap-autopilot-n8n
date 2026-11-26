@@ -1,0 +1,192 @@
+{
+  "name": "AP · 00 Error Handler",
+  "description": "Shared error workflow for the AP Autopilot suite: emails the AP inbox and logs failures to ap_audit_log.",
+  "nodes": [
+    {
+      "id": "d62a2ff3-30f3-5e12-83c8-f2e6b22a5f2a",
+      "name": "On Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        304
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "118e1cc8-a058-5555-8393-b129a55caa15",
+      "name": "Build Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        304
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst e = $input.first().json;\nconst exec = e.execution || {};\nconst wf = e.workflow || {};\nconst err = exec.error || e.trigger?.error || {};\nconst subject = '[AP ALERT] ' + (wf.name || 'Unknown workflow') + ' failed at \"' + (exec.lastNodeExecuted || 'unknown node') + '\"';\nconst html = '<h2 style=\"color:#b42318\">Workflow failure</h2>'\n  + '<table cellpadding=\"6\" style=\"border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px\">'\n  + '<tr><td><b>Workflow</b></td><td>' + esc(wf.name) + ' (' + esc(wf.id) + ')</td></tr>'\n  + '<tr><td><b>Failed node</b></td><td>' + esc(exec.lastNodeExecuted) + '</td></tr>'\n  + '<tr><td><b>Error</b></td><td>' + esc(err.message) + '</td></tr>'\n  + '<tr><td><b>Mode</b></td><td>' + esc(exec.mode) + '</td></tr>'\n  + '<tr><td><b>Execution</b></td><td>' + (exec.url ? '<a href=\"' + esc(exec.url) + '\">Open execution ' + esc(exec.id) + '</a>' : esc(exec.id)) + '</td></tr>'\n  + '</table>'\n  + '<p style=\"font-family:Arial,sans-serif;font-size:13px;color:#555\">No invoice is ever auto-paid after a failure: the invoice stays in its last recorded status in ap_invoices until someone re-runs it.</p>';\nreturn [{ json: { subject, html, workflow_name: wf.name || '', error_message: String(err.message || '').slice(0, 500), execution_id: String(exec.id || '') } }];"
+      }
+    },
+    {
+      "id": "ea2cca10-caba-561e-ad31-da2ac479fff7",
+      "name": "Load Finance Email",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        304
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "condition": "eq",
+              "keyValue": "finance_email"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1
+      }
+    },
+    {
+      "id": "035f271d-9875-5f63-9273-16c2640710ff",
+      "name": "Email AP Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        304
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.value }}",
+        "subject": "={{ $('Build Alert').item.json.subject }}",
+        "emailType": "html",
+        "message": "={{ $('Build Alert').item.json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "AP Autopilot"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "e39f51ac-ad94-512c-bdee-10a257075e1a",
+      "name": "Log Failure To Audit Trail",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        496
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_audit_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ref": "SYSTEM",
+            "event": "WORKFLOW_FAILED",
+            "actor": "system",
+            "details": "={{ $('Build Alert').item.json.workflow_name + ': ' + $('Build Alert').item.json.error_message }}",
+            "execution_id": "={{ $('Build Alert').item.json.execution_id }}"
+          }
+        }
+      }
+    },
+    {
+      "id": "e75795f2-87ff-5523-a7c7-481b44e30f10",
+      "name": "Sticky Note Error Handler",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        352,
+        304
+      ],
+      "parameters": {
+        "content": "## AP · 00 Error Handler\nRuns automatically when any AP workflow fails in production.\nEmails the AP team with the failed node, the error and a link to the execution, and writes a WORKFLOW_FAILED row to **ap_audit_log**.",
+        "color": 3,
+        "width": 880,
+        "height": 432
+      }
+    }
+  ],
+  "connections": {
+    "On Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Build Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Alert": {
+      "main": [
+        [
+          {
+            "node": "Load Finance Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Finance Email": {
+      "main": [
+        [
+          {
+            "node": "Email AP Team",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Failure To Audit Trail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Casablanca",
+    "saveDataErrorExecution": "all",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

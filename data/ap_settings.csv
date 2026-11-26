@@ -1,0 +1,11 @@
+key,value,description
+approver_email,approver@company.example,Default approver for single approvals
+cfo_email,cfo@company.example,Second approver above the dual-approval limit
+finance_email,ap-team@company.example,AP team inbox for alerts and the daily digest
+auto_approve_limit,1000,Clean invoices up to this total are posted without a human
+dual_approval_limit,10000,Above this total the CFO must approve too
+po_required_above,2500,A matching open PO is required above this total
+po_tolerance_pct,2,Allowed gap between invoice total and PO amount
+base_currency,EUR,Currency used when the invoice shows none
+approval_timeout_hours,48,No answer after this long escalates to the AP team
+api_key,CHANGE_ME_long_random_string,Secret for the API intake webhook (x-api-key header)

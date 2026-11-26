@@ -1,0 +1,5 @@
+node_modules/
+.DS_Store
+*.log
+.env
+_T11_scan_src.pdf

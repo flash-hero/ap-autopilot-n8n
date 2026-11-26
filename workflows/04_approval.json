@@ -1,0 +1,798 @@
+{
+  "name": "AP · 04 Approval",
+  "description": "Human-in-the-loop approval for AP invoices: manager (and CFO above limit) approve/reject by email, with timeout escalation and audit trail.",
+  "nodes": [
+    {
+      "id": "9875b3b8-c894-5cdc-adb6-0c4338b42dec",
+      "name": "When Approval Requested",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        200,
+        400
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "ref",
+              "type": "string"
+            },
+            {
+              "name": "approval_level",
+              "type": "string"
+            },
+            {
+              "name": "approver_email",
+              "type": "string"
+            },
+            {
+              "name": "cfo_email",
+              "type": "string"
+            },
+            {
+              "name": "finance_email",
+              "type": "string"
+            },
+            {
+              "name": "timeout_hours",
+              "type": "number"
+            },
+            {
+              "name": "email_subject",
+              "type": "string"
+            },
+            {
+              "name": "email_html",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "751aea97-65d0-5065-b3bd-491c222ad4f6",
+      "name": "Ask Manager To Approve",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        400
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "sendTo": "={{ $json.approver_email }}",
+        "subject": "={{ \"[Approval needed] \" + $json.email_subject }}",
+        "message": "={{ $json.email_html }}",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve payment",
+            "buttonApprovalStyle": "primary",
+            "disapproveLabel": "Reject",
+            "buttonDisapprovalStyle": "secondary"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": "={{ $json.timeout_hours || 48 }}",
+              "resumeUnit": "hours"
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "e6c681e3-15bc-5fc4-b45d-46cd0119891f",
+      "name": "Manager Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        680,
+        400
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "Approved",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.data?.approved === true }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "Rejected",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.data?.approved === false }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "No answer (timeout)"
+        }
+      }
+    },
+    {
+      "id": "e0ad9d05-e5bb-5aef-b1c7-8cbdf1830825",
+      "name": "Needs CFO Sign-off?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        920,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('When Approval Requested').item.json.approval_level }}",
+              "rightValue": "dual",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "77973216-f1fa-5712-832f-46e55442a8ba",
+      "name": "Ask CFO To Approve",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1160,
+        120
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "sendTo": "={{ $('When Approval Requested').item.json.cfo_email }}",
+        "subject": "={{ '[CFO sign-off needed] ' + $('When Approval Requested').item.json.email_subject }}",
+        "message": "={{ '<p><b>Manager has approved.</b> This invoice is above the dual-approval limit, so a second approval is required.</p>' + $('When Approval Requested').item.json.email_html }}",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve payment",
+            "buttonApprovalStyle": "primary",
+            "disapproveLabel": "Reject",
+            "buttonDisapprovalStyle": "secondary"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": "={{ $('When Approval Requested').item.json.timeout_hours || 48 }}",
+              "resumeUnit": "hours"
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "f80e3843-b8d7-5507-85ad-f18f7edb031d",
+      "name": "CFO Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1400,
+        120
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "Approved",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.data?.approved === true }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "Rejected",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.data?.approved === false }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "No answer (timeout)"
+        }
+      }
+    },
+    {
+      "id": "972ecfb1-6082-55a8-907b-2eae2ac46b94",
+      "name": "Mark Approved And Posted",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1640,
+        240
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_invoices"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ref",
+              "condition": "eq",
+              "keyValue": "={{ $('When Approval Requested').item.json.ref }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "POSTED",
+            "approver": "={{ $('When Approval Requested').item.json.approval_level === 'dual' ? $('When Approval Requested').item.json.approver_email + ' + ' + $('When Approval Requested').item.json.cfo_email : $('When Approval Requested').item.json.approver_email }}",
+            "decided_at": "={{ $now.toISO() }}",
+            "posted_ref": "={{ 'BILL-' + $('When Approval Requested').item.json.ref }}"
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "d8efb400-047f-5c1d-9874-23d649042fcf",
+      "name": "Mark Rejected",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1640,
+        440
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_invoices"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ref",
+              "condition": "eq",
+              "keyValue": "={{ $('When Approval Requested').item.json.ref }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "REJECTED",
+            "approver": "={{ $('CFO Decision').isExecuted ? $('When Approval Requested').item.json.cfo_email : $('When Approval Requested').item.json.approver_email }}",
+            "decided_at": "={{ $now.toISO() }}"
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "14865fef-f297-5740-b02a-2f8e2a64dede",
+      "name": "Mark Escalated",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1640,
+        640
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_invoices"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ref",
+              "condition": "eq",
+              "keyValue": "={{ $('When Approval Requested').item.json.ref }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "ESCALATED"
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "cf62db75-750c-50a7-b871-1619737d1a03",
+      "name": "Audit Approval",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1880,
+        240
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_audit_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ref": "={{ $('When Approval Requested').item.json.ref }}",
+            "event": "APPROVED_AND_POSTED",
+            "actor": "={{ $('When Approval Requested').item.json.approval_level === 'dual' ? $('When Approval Requested').item.json.approver_email + ' + ' + $('When Approval Requested').item.json.cfo_email : $('When Approval Requested').item.json.approver_email }}",
+            "details": "={{ 'Approval level: ' + $('When Approval Requested').item.json.approval_level + '. Bill created: BILL-' + $('When Approval Requested').item.json.ref }}",
+            "execution_id": "={{ $execution.id }}"
+          }
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "644a4438-50ad-5cf8-8bfa-89a1891cdf0a",
+      "name": "Confirm Posting To AP Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2120,
+        240
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('When Approval Requested').item.json.finance_email }}",
+        "subject": "={{ '[Posted] ' + $('When Approval Requested').item.json.email_subject }}",
+        "emailType": "html",
+        "message": "={{ '<p style=\"color:#067647\"><b>Approved and posted to the ledger as BILL-' + $('When Approval Requested').item.json.ref + '.</b> It is now in the next payment run.</p>' + $('When Approval Requested').item.json.email_html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "AP Autopilot"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "903c53cb-f9bb-5da4-bb49-e0d5c7874403",
+      "name": "Audit Rejection",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1880,
+        440
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_audit_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ref": "={{ $('When Approval Requested').item.json.ref }}",
+            "event": "REJECTED",
+            "actor": "={{ $('CFO Decision').isExecuted ? $('When Approval Requested').item.json.cfo_email : $('When Approval Requested').item.json.approver_email }}",
+            "details": "Approver rejected the invoice. It will not be paid.",
+            "execution_id": "={{ $execution.id }}"
+          }
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "ff1885ef-0728-55b2-a9d0-44555c3735e9",
+      "name": "Notify AP Team Of Rejection",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2120,
+        440
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('When Approval Requested').item.json.finance_email }}",
+        "subject": "={{ '[Rejected] ' + $('When Approval Requested').item.json.email_subject }}",
+        "emailType": "html",
+        "message": "={{ '<p style=\"color:#b42318\"><b>Rejected by the approver. Do not pay.</b> Contact the vendor if a corrected invoice is needed.</p>' + $('When Approval Requested').item.json.email_html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "AP Autopilot"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ecac39bd-7bb9-5deb-92b9-fa3471bf465d",
+      "name": "Audit Escalation",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1880,
+        640
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_ME",
+          "cachedResultName": "ap_audit_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ref": "={{ $('When Approval Requested').item.json.ref }}",
+            "event": "APPROVAL_TIMEOUT_ESCALATED",
+            "actor": "system",
+            "details": "={{ 'No answer within ' + ($('When Approval Requested').item.json.timeout_hours || 48) + ' hours. Escalated to the AP team.' }}",
+            "execution_id": "={{ $execution.id }}"
+          }
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "11871923-f117-50c7-ad8a-2f5a9a5e92ad",
+      "name": "Escalate To AP Team",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2120,
+        640
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('When Approval Requested').item.json.finance_email }}",
+        "subject": "={{ '[Escalation] Approval overdue: ' + $('When Approval Requested').item.json.email_subject }}",
+        "emailType": "html",
+        "message": "={{ '<p style=\"color:#b54708\"><b>Nobody answered the approval request in time.</b> The invoice is on hold (status ESCALATED). Please chase the approver or decide manually.</p>' + $('When Approval Requested').item.json.email_html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "AP Autopilot"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ed6df779-7df5-55c3-ad85-45358f0d5fb7",
+      "name": "Sticky Note Approval",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        40
+      ],
+      "parameters": {
+        "content": "## AP · 04 Approval\nCalled by **AP · 03 Process Invoice** (fire-and-forget) for invoices that need a human.\n\n1. Manager gets an email with **Approve payment / Reject** buttons.\n2. Above the dual-approval limit the CFO must approve too.\n3. Approved → bill posted to the ledger. Rejected → never paid. No answer before the timeout → escalated to the AP team.\n\nEvery outcome is written to **ap_invoices** and **ap_audit_log**.",
+        "color": 4,
+        "width": 560,
+        "height": 260
+      }
+    }
+  ],
+  "connections": {
+    "When Approval Requested": {
+      "main": [
+        [
+          {
+            "node": "Ask Manager To Approve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Manager To Approve": {
+      "main": [
+        [
+          {
+            "node": "Manager Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manager Decision": {
+      "main": [
+        [
+          {
+            "node": "Needs CFO Sign-off?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Escalated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs CFO Sign-off?": {
+      "main": [
+        [
+          {
+            "node": "Ask CFO To Approve",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Approved And Posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask CFO To Approve": {
+      "main": [
+        [
+          {
+            "node": "CFO Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CFO Decision": {
+      "main": [
+        [
+          {
+            "node": "Mark Approved And Posted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Escalated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Approved And Posted": {
+      "main": [
+        [
+          {
+            "node": "Audit Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Rejected": {
+      "main": [
+        [
+          {
+            "node": "Audit Rejection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Escalated": {
+      "main": [
+        [
+          {
+            "node": "Audit Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Approval": {
+      "main": [
+        [
+          {
+            "node": "Confirm Posting To AP Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Rejection": {
+      "main": [
+        [
+          {
+            "node": "Notify AP Team Of Rejection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Escalation": {
+      "main": [
+        [
+          {
+            "node": "Escalate To AP Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Casablanca",
+    "saveDataErrorExecution": "all",
+    "binaryMode": "separate",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
