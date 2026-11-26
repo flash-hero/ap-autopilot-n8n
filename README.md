@@ -37,7 +37,7 @@ Finance teams still type supplier invoices by hand. It is slow, and it is risky:
 ## 🧭 How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[📧 Gmail inbox<br/>polled every minute] --> P
     B[🔌 REST API<br/>POST /ap/invoices] --> P
     P[03 · Process Invoice] --> C{Real PDF?<br/>under 10 MB?}
